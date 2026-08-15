@@ -9,11 +9,10 @@
  * text and answers — it never receives image bytes (no image_url error), and
  * it alone answers.
  *
- * v0.3: descriptions are cached per attachmentId (content-addressed images are
- * immutable, and history images would otherwise be re-described on every
- * turn); each image is described in its own request (one bad image no longer
- * fails the whole turn, and requests run in parallel); empty gateway replies
- * are retried once and fall back to reasoning_content.
+ * v0.4: provider failover chain (primary opencode-go endpoint, then any
+ * configured fallbacks), promise-based description cache (concurrent readers
+ * join one run; failures evict), optional structured-evidence output, and
+ * actionable failure placeholders.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -25,6 +24,15 @@ import { contentHasImage } from '@deepseek-ai/dsh-llm';
 const name = 'dsh-vision-collab';
 const inject = [];
 
+const providerProfile = z.object({
+  baseUrl: z.string(),
+  model: z.string(),
+  apiKeyEnv: z.string(),
+  credentialsPath: z.string(),
+  timeoutMs: z.number(),
+  maxTokens: z.number()
+});
+
 const Config = z.object({
   baseUrl: z.string().default('https://opencode.ai/zen/go/v1'),
   model: z.string().default('mimo-v2.5'),
@@ -32,7 +40,9 @@ const Config = z.object({
   credentialsPath: z.string().default(join(homedir(), '.dsh', '.credentials.yaml')),
   timeoutMs: z.number().default(120000),
   maxTokens: z.number().default(4096),
-  language: z.string().default('zh')
+  language: z.string().default('zh'),
+  output: z.union(['prose', 'evidence']).default('prose'),
+  providers: z.array(providerProfile).default([])
 });
 
 function defaults(c){
@@ -43,22 +53,36 @@ function defaults(c){
     credentialsPath: join(homedir(), '.dsh', '.credentials.yaml'),
     timeoutMs: 120000,
     maxTokens: 4096,
-    language: 'zh'
+    language: 'zh',
+    output: 'prose',
+    providers: []
   }, c || {});
 }
 
-// attachmentId -> description, capped. Images are content-addressed, so the
-// same id always means the same bytes; caching avoids re-describing history
-// images on every turn (and re-hitting transient gateway failures).
+// attachmentId -> { promise }. Images are content-addressed, so the same id
+// always means the same bytes. Storing the PROMISE (not the string) means
+// concurrent steps of one session share a single engine run; failed runs
+// evict themselves so a transient failure gets a fresh chance next turn.
 const descriptionCache = new Map();
 const CACHE_MAX = 128;
-function cacheGet(id){ return descriptionCache.get(id); }
-function cacheSet(id, text){
-  if (descriptionCache.size >= CACHE_MAX){
-    const first = descriptionCache.keys().next().value;
-    if (first !== void 0) descriptionCache.delete(first);
-  }
-  descriptionCache.set(id, text);
+function cacheGet(id){
+  const entry = descriptionCache.get(id);
+  return entry ? entry.promise.catch(() => undefined) : undefined;
+}
+function cacheSet(id, run){
+  const existing = descriptionCache.get(id);
+  if (existing) return existing.promise;
+  const promise = (async () => {
+    try {
+      return await run();
+    } catch (error) {
+      if (descriptionCache.get(id)?.promise === promise) descriptionCache.delete(id);
+      throw error;
+    }
+  })();
+  descriptionCache.set(id, { promise });
+  while (descriptionCache.size > CACHE_MAX) descriptionCache.delete(descriptionCache.keys().next().value);
+  return promise;
 }
 
 async function tryRead(p){ try { return await readFile(p, 'utf8'); } catch(e){ return ''; } }
@@ -71,12 +95,12 @@ function parseKeyValue(doc, key){
   return m && m[1] ? m[1].trim().replace(/^["'`]|["'`]$/g, '') : '';
 }
 
-async function resolveKey(cfg){
+async function resolveKey(p){
   if (process.env.DSH_VISION_API_KEY && process.env.DSH_VISION_API_KEY.trim()) return process.env.DSH_VISION_API_KEY.trim();
-  if (process.env[cfg.apiKeyEnv] && process.env[cfg.apiKeyEnv].trim()) return process.env[cfg.apiKeyEnv].trim();
-  const doc = await tryRead(cfg.credentialsPath);
-  if (doc) { const k = parseKeyValue(doc, cfg.apiKeyEnv); if (k) return k; }
-  throw new Error('dsh-vision-collab: no harness provider credential for ' + cfg.apiKeyEnv);
+  if (p.apiKeyEnv && process.env[p.apiKeyEnv] && process.env[p.apiKeyEnv].trim()) return process.env[p.apiKeyEnv].trim();
+  const doc = await tryRead(p.credentialsPath);
+  if (doc) { const k = parseKeyValue(doc, p.apiKeyEnv); if (k) return k; }
+  throw new Error('dsh-vision-collab: no harness provider credential for ' + p.apiKeyEnv);
 }
 
 async function attachmentToDataUrl(attachments, block){
@@ -89,22 +113,45 @@ async function attachmentToDataUrl(attachments, block){
   } catch(e){ return null; }
 }
 
-/** One image -> one description. Retries once on an empty (HTTP 200) reply and
+function extractJson(text){
+  const s = String(text).trim();
+  if (s.startsWith('{')) { try { return JSON.parse(s); } catch(e){} }
+  const m = s.match(/\{[\s\S]*\}/);
+  if (m) { try { return JSON.parse(m[0]); } catch(e){} }
+  return null;
+}
+
+/** Render structured evidence (output: 'evidence') into an injectable text block. */
+function renderEvidence(v){
+  const lines = [v.summary || '（无摘要）'];
+  const t = v.ocr && typeof v.ocr.full_text === 'string' ? v.ocr.full_text.trim() : '';
+  if (t) lines.push('', 'Transcription:', t.length > 4000 ? t.slice(0, 4000) + '…' : t);
+  if (Array.isArray(v.layout) && v.layout.length) lines.push('', 'Layout: ' + v.layout.join('; '));
+  if (Array.isArray(v.semantics) && v.semantics.length) lines.push('', 'Semantics: ' + v.semantics.join('; '));
+  const u = Array.isArray(v.uncertainty) ? v.uncertainty : [];
+  if (u.length) lines.push('', 'Uncertain: ' + u.join('; '));
+  return lines.join('\n');
+}
+
+/** One provider, one image. Retries once on an empty (HTTP 200) reply and
  * falls back to reasoning_content when the gateway answered only in reasoning. */
-async function describeOne(cfg, dataUrl){
-  const key = await resolveKey(cfg);
-  const content = [{ type:'text', text:'Describe the attached image in detail: colors, text, layout, elements, objects, annotations, and category. Answer in ' + cfg.language + '.' }];
-  content.push({ type:'image_url', image_url:{ url:dataUrl } });
-  const endpoint = cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions';
+async function describeOne(p, dataUrl){
+  const key = await resolveKey(p);
+  const isEvidence = p.output === 'evidence';
+  const instruction = isEvidence
+    ? 'Read the attached image and return STRICT JSON only (no markdown) with this exact shape: {"summary":"one-paragraph description","ocr":{"full_text":"every visible word transcribed"},"layout":["regions in reading order"],"semantics":["entities and relations"],"uncertainty":["anything uncertain"]}. Answer in ' + p.language + '.'
+    : 'Describe the attached image in detail: colors, text, layout, elements, objects, annotations, and category. Answer in ' + p.language + '.';
+  const content = [{ type:'text', text: instruction }, { type:'image_url', image_url:{ url:dataUrl } }];
+  const endpoint = p.baseUrl.replace(/\/+$/, '') + '/chat/completions';
   const attempt = async () => {
     const ctrl = new AbortController();
-    const timer = setTimeout(function(){ ctrl.abort(); }, cfg.timeoutMs);
+    const timer = setTimeout(function(){ ctrl.abort(); }, p.timeoutMs);
     let resp;
     try {
       resp = await fetch(endpoint, {
         method:'POST',
         headers:{ Authorization:'Bearer ' + key, 'Content-Type':'application/json' },
-        body: JSON.stringify({ model:cfg.model, messages:[{ role:'user', content:content }], temperature:0.3, max_tokens:cfg.maxTokens }),
+        body: JSON.stringify({ model:p.model, messages:[{ role:'user', content:content }], temperature:0.3, max_tokens:p.maxTokens }),
         signal: ctrl.signal
       });
     } finally { clearTimeout(timer); }
@@ -118,7 +165,26 @@ async function describeOne(cfg, dataUrl){
   let text = await attempt();
   if (!text) text = await attempt(); // transient empty replies
   if (!text) throw new Error('vision empty');
+  if (isEvidence){
+    const parsed = extractJson(text);
+    if (parsed) return renderEvidence(parsed);
+    // The model answered prose despite the JSON instruction; degrade to it.
+    return text;
+  }
   return text;
+}
+
+/** Try the primary provider, then each configured fallback, in order. */
+async function describeWithChain(chain, dataUrl){
+  const errors = [];
+  for (const p of chain){
+    try {
+      return await describeOne(p, dataUrl);
+    } catch (error){
+      errors.push(p.model + '@' + p.baseUrl + ': ' + ((error && error.message) || String(error)));
+    }
+  }
+  throw new Error(errors.join(' | '));
 }
 
 function imageIdOf(block, message){
@@ -143,6 +209,12 @@ function replaceImagesWithText(message, describeBlock){
 
 function apply(ctx, config){
   const cfg = defaults(config);
+  const chain = [
+    { baseUrl: cfg.baseUrl, model: cfg.model, apiKeyEnv: cfg.apiKeyEnv, credentialsPath: cfg.credentialsPath, timeoutMs: cfg.timeoutMs, maxTokens: cfg.maxTokens, language: cfg.language, output: cfg.output }
+  ];
+  for (const extra of cfg.providers){
+    chain.push(Object.assign({}, chain[0], extra, { language: cfg.language, output: cfg.output }));
+  }
   ctx.provide('visionBridge', async function(req){
     const messages = req && req.messages ? req.messages : [];
     const attachments = req && req.attachments;
@@ -159,17 +231,23 @@ function apply(ctx, config){
       }
     }
     // describe each image in its own (parallel) request; one failure only
-    // degrades that image to a placeholder
+    // degrades that image to a placeholder with actionable guidance
     const descriptions = new Map();
     await Promise.all(refs.map(async (r) => {
-      const cached = cacheGet(r.id);
-      if (cached !== void 0){ descriptions.set(r.id, cached); return; }
-      let text = '(未提供图片描述)';
-      try {
+      let description = await cacheGet(r.id);
+      if (description === undefined){
         const u = await attachmentToDataUrl(attachments, r.block);
-        if (u){ text = await describeOne(cfg, u); cacheSet(r.id, text); }
-      } catch(e){ text = '[图片无法读取: ' + ((e && e.message) || String(e)) + ']'; }
-      descriptions.set(r.id, text);
+        if (u){
+          try {
+            description = await cacheSet(r.id, function(){ return describeWithChain(chain, u); });
+          } catch (error){
+            description = '[图片无法读取: ' + ((error && error.message) || String(error)) + '。可检查视觉端点配置（providers 链）或稍后重试]';
+          }
+        } else {
+          description = '[图片无法读取: attachment 读取失败]';
+        }
+      }
+      descriptions.set(r.id, description);
     }));
     const bridged = messages.map(function(m){
       return replaceImagesWithText(m, function(block){

@@ -4,7 +4,7 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 由多模态模型（mimo-v2.5）执行图像内容识别，并将识别结果以文本形式注入 deepseek 的上下文，
 使 deepseek 能够基于图像内容组织回答。图像二进制数据不会发送至 deepseek。
 
-- **版本**: v0.3.0
+- **版本**: v0.4.0
 - **许可证**: MIT
 
 ## 目录
@@ -93,8 +93,10 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 | `timeoutMs` | `120000` | 单次请求超时（毫秒） |
 | `maxTokens` | `4096` | 图像描述响应的 token 预算 |
 | `language` | `zh` | 描述输出语言 |
+| `output` | `prose` | 描述输出格式：`prose`（自然语言描述）或 `evidence`（结构化证据：摘要、OCR 全文、版面、语义、不确定项） |
+| `providers` | `[]` | 备用视觉端点链，按序 failover。每项为 `{ baseUrl, model, apiKeyEnv?, credentialsPath?, timeoutMs?, maxTokens? }`，未指定的字段继承主端点 |
 
-`dsh-vision` 工具支持相同的 `baseUrl` / `model` / `apiKeyEnv` / `maxTokens` 等配置项，
+`dsh-vision` 工具支持相同的 `baseUrl` / `model` / `apiKeyEnv` / `maxTokens` / `providers` 等配置项，
 并可通过 `DSH_VISION_BASE_URL` / `DSH_VISION_MODEL` / `DSH_VISION_API_KEY`
 环境变量覆盖。
 
@@ -110,7 +112,9 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 - 插件包名使用 `@deepseek-ai` scope 系 Harness 插件加载器的解析要求，本项目与
   DeepSeek 官方无任何关联，亦不构成官方插件。
 - 多图场景下各图片独立并行处理，单张失败仅降级为占位文本，不影响整体请求。
-- 视觉端点偶发返回空响应时会自动重试一次，并可在必要时回退至 `reasoning_content`。
+- 主视觉端点不可用或返回空响应时，自动按序切换至 `providers` 配置的备用端点
+  （failover 链）；同一图片的并发步骤共享同一次识别请求（Promise 级缓存），
+  识别失败的缓存条目自动驱逐，后续轮次可重试。
 
 ## 开发说明
 
@@ -120,6 +124,9 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 
 ## 版本历史
 
+- `v0.4.0`：引入供应商 failover 链（主端点失败自动切换备用端点）；Promise 级描述缓存
+  （并发步骤共享同一次识别，失败条目自动驱逐）；结构化证据输出选项（`output: 'evidence'`）；
+  失败占位文本附可操作引导。
 - `v0.3.0`：引入图像描述缓存；每张图片独立并行请求；对空响应重试并回退
   `reasoning_content`；`maxTokens` 提升至 4096；修复多图消息的图片去重问题。
   完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。

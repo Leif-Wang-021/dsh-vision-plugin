@@ -46,6 +46,15 @@ const MAX_BYTES = 12 * 1024 * 1024;
 
 const HARNESS_KEY_ENV = "OPENCODE_GO_API_KEY";
 
+const providerProfile = z.object({
+  baseUrl: z.string(),
+  model: z.string(),
+  apiKeyEnv: z.string(),
+  credentialsPath: z.string(),
+  timeoutMs: z.number(),
+  maxTokens: z.number()
+});
+
 const Config = z.object({
   baseUrl: z.string().default("https://opencode.ai/zen/go/v1"),
   model: z.string().default("mimo-v2.5"),
@@ -53,7 +62,8 @@ const Config = z.object({
   credentialsPath: z.string().default(join(homedir(), ".dsh", ".credentials.yaml")),
   timeoutMs: z.number().default(120000),
   maxTokens: z.number().default(4096),
-  apiKey: z.string().default("")
+  apiKey: z.string().default(""),
+  providers: z.array(providerProfile).default([])
 });
 
 function defaults(c) {
@@ -64,7 +74,8 @@ function defaults(c) {
     credentialsPath: c.credentialsPath ?? join(homedir(), ".dsh", ".credentials.yaml"),
     timeoutMs: c.timeoutMs ?? 120000,
     maxTokens: c.maxTokens ?? 4096,
-    apiKey: c.apiKey ?? ""
+    apiKey: c.apiKey ?? "",
+    providers: c.providers ?? []
   };
 }
 
@@ -126,10 +137,16 @@ async function callVision(config, imagePaths, question) {
   for (const p of imagePaths) {
     content.push({ type: "image_url", image_url: { url: await encodeImage(p) } });
   }
-  const endpoint = config.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-  const attempt = async () => {
+  const chain = [
+    { baseUrl: config.baseUrl, model: config.model, apiKeyEnv: config.apiKeyEnv, credentialsPath: config.credentialsPath, timeoutMs: config.timeoutMs, maxTokens: config.maxTokens }
+  ];
+  for (const extra of config.providers) {
+    chain.push(Object.assign({}, chain[0], extra));
+  }
+  const attempt = async (provider) => {
+    const endpoint = provider.baseUrl.replace(/\/+$/, "") + "/chat/completions";
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), provider.timeoutMs);
     let resp;
     try {
       resp = await fetch(endpoint, {
@@ -140,10 +157,10 @@ async function callVision(config, imagePaths, question) {
           "User-Agent": "dsh-vision/0.4"
         },
         body: JSON.stringify({
-          model: config.model,
+          model: provider.model,
           messages: [{ role: "user", content }],
           temperature: 0.3,
-          max_tokens: config.maxTokens
+          max_tokens: provider.maxTokens
         }),
         signal: controller.signal
       });
@@ -152,7 +169,7 @@ async function callVision(config, imagePaths, question) {
     }
     const body = await resp.json().catch(() => null);
     if (!resp.ok) {
-      throw new Error("image_vision: request failed HTTP " + resp.status + " from " + config.baseUrl + ": " +
+      throw new Error("image_vision: request failed HTTP " + resp.status + " from " + provider.baseUrl + ": " +
         (body ? JSON.stringify(body).slice(0, 500) : resp.statusText));
     }
     const msg = body && body.choices && body.choices[0] && body.choices[0].message ? body.choices[0].message : null;
@@ -160,12 +177,18 @@ async function callVision(config, imagePaths, question) {
     if (msg && typeof msg.reasoning_content === "string" && msg.reasoning_content.trim()) return msg.reasoning_content.trim();
     return null;
   };
-  let text = await attempt();
-  if (!text) text = await attempt(); // transient empty replies
-  if (typeof text !== "string" || text.length === 0) {
-    throw new Error("image_vision: model returned no text description");
+  const errors = [];
+  for (const provider of chain) {
+    try {
+      let text = await attempt(provider);
+      if (!text) text = await attempt(provider); // transient empty replies
+      if (typeof text === "string" && text.length > 0) return text;
+      errors.push(provider.model + "@" + provider.baseUrl + ": empty reply");
+    } catch (error) {
+      errors.push(provider.model + "@" + provider.baseUrl + ": " + (error instanceof Error ? error.message : String(error)));
+    }
   }
-  return text;
+  throw new Error("image_vision: all vision providers failed (" + errors.join(" | ") + ")");
 }
 
 function apply(ctx, config = {}) {
