@@ -1,56 +1,72 @@
 # dsh-vision-plugin
 
-Multi-model vision collaboration for DeepSeek Harness: **deepseek stays the
-sole conversation model; a multimodal model (mimo-v2.5) works as its "eyes"**
-— images are read by mimo-v2.5, converted to text descriptions, and injected
-into deepseek's context. deepseek never receives image bytes.
-
-DeepSeek Harness 多模型协同看图插件：**deepseek 是唯一、全程的对话模型和回答者**；
-图片由 mimo-v2.5 只作"眼睛"读取，转成文字描述注入 deepseek 的上下文。图片字节绝不发给 deepseek。
+DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 作为唯一对话模型**，
+由多模态模型（mimo-v2.5）执行图像内容识别，并将识别结果以文本形式注入 deepseek 的上下文，
+使 deepseek 能够基于图像内容组织回答。图像二进制数据不会发送至 deepseek。
 
 - **版本**: v0.3.0
 - **许可证**: MIT
 
----
+## 目录
 
-## 核心定位（不可动摇的底线）
+- [项目简介](#项目简介)
+- [功能特性](#功能特性)
+- [架构设计](#架构设计)
+- [系统要求](#系统要求)
+- [安装步骤](#安装步骤)
+- [配置说明](#配置说明)
+- [使用约束](#使用约束)
+- [开发说明](#开发说明)
+- [版本历史](#版本历史)
+- [许可证](#许可证)
 
-> **deepseek 是唯一、全程的对话模型和回答者。** 图片视觉能力是"附加在 deepseek
-> 这个默认模型身份上"的，mimo-v2.5 只是它的"眼睛"，**绝不由 mimo 取而代之，
-> 也不出现在对话/回答里**。
+## 项目简介
 
-## 特性
+本插件为 DeepSeek Harness 提供多模型协同的图像理解能力，核心设计原则如下：
 
-1. **默认模型不变**：deepseek-v4-flash 保持默认对话模型，纯文本对话完全不受影响。
-2. **直发图片可用**：把图片拖进输入框直接发送，不会报"当前模型不支持视觉 / image_url"。
-3. **多模型协同（非切换）**：deepseek 收到含图请求 → mimo-v2.5 只做"读图"（像素→文字描述）
-   → 描述以文字注入 deepseek 上下文 → deepseek 自己组织最终回答。
-4. **兜底工具**：`image_vision` 工具——给图片路径即可让模型直接看懂。
-5. **独立、可分享**：不依赖 cc-switch、不依赖 Codex、不依赖本地转发端口；
-   不含任何硬编码密钥，凭据自动来自 Harness 自己的供应商凭据（`OPENCODE_GO_API_KEY` / `~/.dsh/.credentials.yaml`）。
+> deepseek 是唯一且全程的对话模型与回答者。图像理解能力附加于 deepseek 的默认模型
+> 身份之上，由专用多模态模型代为执行，不改变对话模型的角色与输出主体。
 
-## 架构
+## 功能特性
 
-| 组成部分 | 说明 |
+1. **默认模型保持不变**：deepseek-v4-flash 仍为默认对话模型，纯文本对话不受影响。
+2. **支持直接发送图片**：用户可将图片拖入输入框直接发送，无需切换模型，亦不会出现
+   “当前模型不支持视觉”或 `image_url` 相关错误。
+3. **多模型协同（非模型切换）**：含图请求由多模态模型完成图像描述，描述以文本形式
+   注入 deepseek 上下文，最终回答由 deepseek 独立组织。
+4. **备用工具**：提供 `image_vision` 工具，支持通过图片路径直接获取图像内容描述。
+5. **独立性与可移植性**：不依赖 cc-switch、Codex 或本地转发端口；不含硬编码凭据，
+   密钥自动取自 Harness 供应商凭据（`OPENCODE_GO_API_KEY` / `~/.dsh/.credentials.yaml`）。
+
+## 架构设计
+
+| 组件 | 职责 |
 |---|---|
-| `plugins/dsh-vision-collab` | 注册 `visionBridge` 服务：读图 → 调 mimo-v2.5 → 把图片块替换成文字块 |
-| `plugins/dsh-vision` | 提供 `image_vision` 兜底工具（指定图片路径看图） |
-| 适配器补丁（见 `docs/PATCH.md`） | 修改 `dsh-llm-pi-ai`：含图且有桥时无条件走桥，图片字节不进 deepseek 的请求 |
-| `settings.yaml` 声明 | deepseek-v4-flash / mimo-v2.5 声明 `input: [text, image]`（界面放行发图） |
+| `plugins/dsh-vision-collab` | 注册 `visionBridge` 服务：读取图片、调用多模态模型生成描述、以文本块替换图片块 |
+| `plugins/dsh-vision` | 提供 `image_vision` 备用工具（按图片路径获取描述） |
+| 适配器补丁（见 `docs/PATCH.md`） | 修改 `dsh-llm-pi-ai`：含图且存在视觉桥时先经视觉桥处理，图片字节不进入 deepseek 的请求 |
+| `settings.yaml` 声明 | 为 `deepseek-v4-flash` 与 `mimo-v2.5` 声明 `input: [text, image]`，以通过发图门禁 |
+
+请求流程：
 
 ```
-用户发图 → host 门禁放行(input 声明) → 适配器发现图片块 → visionBridge
-         → mimo-v2.5 读图(每图独立请求) → 文字描述替换图片块 → deepseek 只收到文字 → 回答
+用户发送含图请求 → host 门禁（依据 input 声明）放行 → 适配器检测到图片块
+→ visionBridge 调用多模态模型（每张图片独立请求）→ 以文本描述替换图片块
+→ deepseek 仅接收文本并组织回答
 ```
 
-## 安装
+## 系统要求
 
-> 前置：DeepSeek Harness 桌面版；一个 OpenAI 兼容的 API key（本项目默认 opencode-go 套餐，
-> 也可在插件配置里换成任意兼容端点）。
+- DeepSeek Harness 桌面版（Web profile）
+- 任一 OpenAI 兼容 API 端点（默认 opencode-go 套餐，亦可通过配置更换）
+- 管理员权限（用于修改 `Program Files` 下的适配器文件）
 
-1. **放置插件**：把 `plugins/dsh-vision`、`plugins/dsh-vision-collab` 两个目录复制到
-   `~/.dsh/profiles/web/node_modules/@deepseek-ai/` 下。
-2. **注册插件**：编辑 `~/.dsh/profiles/web/cordis.patch.yml`，加入：
+## 安装步骤
+
+1. 将 `plugins/dsh-vision` 与 `plugins/dsh-vision-collab` 复制至
+   `~/.dsh/profiles/web/node_modules/@deepseek-ai/`。
+2. 编辑 `~/.dsh/profiles/web/cordis.patch.yml`，注册两个插件：
+
    ```yaml
    - insert:
        - id: dsh-vision
@@ -58,55 +74,58 @@ DeepSeek Harness 多模型协同看图插件：**deepseek 是唯一、全程的�
        - id: dsh-vision-collab
          name: '@deepseek-ai/dsh-vision-collab'
    ```
-3. **声明输入能力**：在 `~/.dsh/settings.yaml` 的 `llm-pi-ai.providers.opencode-go.models`
-   里给 `deepseek-v4-flash`（和 `mimo-v2.5`）加上 `input: [text, image]`（host 侧
-   `MODEL_DOES_NOT_SUPPORT_IMAGES` 门禁才会放行发图）。
-4. **打适配器补丁**：按 `docs/PATCH.md` 修改
-   `D:\Program Files\DeepSeek Harness\resources\app\node_modules\@deepseek-ai\dsh-llm-pi-ai\lib\index.js`
-   （需要管理员权限；该文件与 profile 副本是硬链接，只改一处即可）。
-5. **重启 Harness**，然后直接拖图发送测试。
 
-## 配置
+3. 编辑 `~/.dsh/settings.yaml`，在 `llm-pi-ai.providers.opencode-go.models` 中
+   为 `deepseek-v4-flash`（及 `mimo-v2.5`）声明 `input: [text, image]`，以通过
+   host 侧发图门禁（`MODEL_DOES_NOT_SUPPORT_IMAGES`）。
+4. 按 `docs/PATCH.md` 对 `dsh-llm-pi-ai` 应用适配器补丁（需管理员权限；该文件与
+   profile 副本为硬链接，仅需修改一处）。
+5. 重启 Harness，直接发送图片验证。
 
-`dsh-vision-collab` 的配置（`cordis.patch.yml` 中 insert 时传入 `config`）：
+## 配置说明
+
+`dsh-vision-collab` 的配置（在 `cordis.patch.yml` 的 insert 中传入 `config`）：
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
 | `baseUrl` | `https://opencode.ai/zen/go/v1` | 视觉端点（OpenAI 兼容） |
-| `model` | `mimo-v2.5` | 读图模型（必须是多模态） |
+| `model` | `mimo-v2.5` | 图像识别模型（须为多模态模型） |
 | `apiKeyEnv` | `OPENCODE_GO_API_KEY` | 凭据引用的环境变量名 |
-| `credentialsPath` | `~/.dsh/.credentials.yaml` | 凭据文件（env 里没有时回退读取） |
-| `timeoutMs` | `120000` | 单次请求超时 |
-| `maxTokens` | `4096` | 读图响应 token 预算 |
-| `language` | `zh` | 描述语言 |
+| `credentialsPath` | `~/.dsh/.credentials.yaml` | 凭据文件（环境变量缺失时回退读取） |
+| `timeoutMs` | `120000` | 单次请求超时（毫秒） |
+| `maxTokens` | `4096` | 图像描述响应的 token 预算 |
+| `language` | `zh` | 描述输出语言 |
 
-`dsh-vision` 工具同样支持 `baseUrl` / `model` / `apiKeyEnv` / `maxTokens` 等配置，
-并可用 `DSH_VISION_BASE_URL` / `DSH_VISION_MODEL` / `DSH_VISION_API_KEY` 环境变量覆盖。
+`dsh-vision` 工具支持相同的 `baseUrl` / `model` / `apiKeyEnv` / `maxTokens` 等配置项，
+并可通过 `DSH_VISION_BASE_URL` / `DSH_VISION_MODEL` / `DSH_VISION_API_KEY`
+环境变量覆盖。
 
-## 使用条件与注意事项
+## 使用约束
 
-- **需要管理员权限**打适配器补丁（修改 `Program Files` 下的文件）；**DSH 升级会覆盖补丁，需重新打**。
-- **图片会发送到视觉端点**（默认 opencode.ai 的 mimo-v2.5）做读图。使用前请确认你对
-  图片内容的隐私要求与端点提供方的数据政策。
-- **描述缓存是进程内存级**：同一张图（按 attachmentId）在同一进程内只读图一次；
-  重启 Harness 后缓存清空，会重新读图。
-- **补丁与 dsh-llm-pi-ai 的特定实现耦合**（`stream()` 内的图片处理逻辑），DSH 大版本更新
-  后补丁位置可能失效，需要按 `docs/PATCH.md` 重新核对锚点。
-- **包名使用 `@deepseek-ai` scope** 是 Harness 插件加载器的解析要求，本项目与 DeepSeek
-  官方无任何关联，不构成官方插件的声明。
-- 多张图时每张图独立并行请求；单张失败只降级为占位符，不影响整轮。
-- 网关偶发返回空内容时会自动重试一次，并回退使用 `reasoning_content`。
+- 适配器补丁需管理员权限（修改 `Program Files` 下的文件）；**DSH 升级会覆盖补丁，
+  需重新应用**。
+- 图片将发送至所配置的视觉端点（默认 opencode.ai 的 mimo-v2.5）用于内容识别；
+  使用前请确认图片内容的隐私要求与端点提供方的数据处理政策。
+- 图像描述缓存为进程内存级（以 `attachmentId` 为键）：同一进程内相同图片仅识别
+  一次；Harness 重启后缓存清空。
+- 补丁与 `dsh-llm-pi-ai` 的特定实现耦合（`stream()` 内的图片处理逻辑），DSH
+  大版本更新后可能需要按 `docs/PATCH.md` 重新核对补丁锚点。
+- 插件包名使用 `@deepseek-ai` scope 系 Harness 插件加载器的解析要求，本项目与
+  DeepSeek 官方无任何关联，亦不构成官方插件。
+- 多图场景下各图片独立并行处理，单张失败仅降级为占位文本，不影响整体请求。
+- 视觉端点偶发返回空响应时会自动重试一次，并可在必要时回退至 `reasoning_content`。
 
-## 开发方式声明（vibe coding）
+## 开发说明
 
-> 本项目采用 **vibe coding** 方式开发：代码由 AI 协作生成，人类进行架构决策、
-> 调试与修复。**代码未经第三方安全审计**，功能、可靠性与安全性请自行评估后再使用。
-> 欢迎 fork、修改和提 PR。
+本项目以 **vibe coding** 方式开发：代码由 AI 协作生成，人类负责架构决策、调试与修复。
+代码未经第三方安全审计，请在自行评估功能、可靠性与安全性后使用。
+欢迎 fork、改进与提交 PR。
 
-## 版本
+## 版本历史
 
-- `v0.3.0`：描述缓存（attachmentId）、每图独立并行请求、空内容重试 + `reasoning_content`
-  回退、`maxTokens` 4096、修复同消息多图去重。详见 `CHANGELOG.md`。
+- `v0.3.0`：引入图像描述缓存；每张图片独立并行请求；对空响应重试并回退
+  `reasoning_content`；`maxTokens` 提升至 4096；修复多图消息的图片去重问题。
+  完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可证
 
