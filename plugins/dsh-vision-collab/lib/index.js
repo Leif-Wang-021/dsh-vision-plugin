@@ -13,6 +13,8 @@
  * configured fallbacks), promise-based description cache (concurrent readers
  * join one run; failures evict), optional structured-evidence output, and
  * actionable failure placeholders.
+ * v0.4.1: injected descriptions carry an explicit provenance prefix so the
+ * conversation model treats them as image content instead of user-typed prose.
  * Design inspiration: @liustack/modlens (MIT) — failover chain, promise cache,
  * structured evidence, actionable failures; implemented independently.
  */
@@ -253,7 +255,11 @@ function apply(ctx, config){
     }));
     const bridged = messages.map(function(m){
       return replaceImagesWithText(m, function(block){
-        return descriptions.get(imageIdOf(block, m)) || '(未提供图片描述)';
+        const text = descriptions.get(imageIdOf(block, m)) || '(未提供图片描述)';
+        // Label the injected text explicitly: without this prefix the model
+        // treats the description as user-typed prose and asks for the image
+        // path instead of answering from the described content.
+        return '[图片内容(已由视觉模型读取并转为文字)] ' + text;
       });
     });
     return { messages: bridged };
