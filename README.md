@@ -1,6 +1,6 @@
 # dsh-vision-plugin
 
-DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 作为唯一对话模型**，
+DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 作为默认对话模型**，
 由多模态模型（mimo-v2.5）执行图像内容识别，并将识别结果以文本形式注入 deepseek 的上下文，
 使 deepseek 能够基于图像内容组织回答。图像二进制数据不会发送至 deepseek。
 
@@ -35,8 +35,6 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 3. **多模型协同（非模型切换）**：含图请求由多模态模型完成图像描述，描述以文本形式
    注入 deepseek 上下文，最终回答由 deepseek 独立组织。
 4. **备用工具**：提供 `image_vision` 工具，支持通过图片路径直接获取图像内容描述。
-5. **独立性与可移植性**：不依赖 cc-switch、Codex 或本地转发端口；不含硬编码凭据，
-   密钥自动取自 Harness 供应商凭据（`OPENCODE_GO_API_KEY` / `~/.dsh/.credentials.yaml`）。
 
 ## 架构设计
 
@@ -59,7 +57,7 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 
 - DeepSeek Harness 桌面版（Web profile）
 - 任一 OpenAI 兼容 API 端点（默认 opencode-go 套餐，亦可通过配置更换）
-- 管理员权限（用于修改 `Program Files` 下的适配器文件）
+- 管理员权限（用于修改适配器文件）
 
 ## 安装步骤
 
@@ -102,8 +100,7 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 
 ## 使用约束
 
-- 适配器补丁需管理员权限（修改 `Program Files` 下的文件）；**DSH 升级会覆盖补丁，
-  需重新应用**。
+- 适配器补丁需管理员权限；**DSH 升级会覆盖补丁，需重新应用**。
 - 图片将发送至所配置的视觉端点（默认 opencode.ai 的 mimo-v2.5）用于内容识别；
   使用前请确认图片内容的隐私要求与端点提供方的数据处理政策。
 - 图像描述缓存为进程内存级（以 `attachmentId` 为键）：同一进程内相同图片仅识别
