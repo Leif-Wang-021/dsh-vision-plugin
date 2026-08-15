@@ -122,11 +122,18 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 代码未经第三方安全审计，请在自行评估功能、可靠性与安全性后使用。
 欢迎 fork、改进与提交 PR。
 
+## 致谢与借鉴
+
+本项目 v0.4.0 的设计思路部分借鉴了 [liustack/modlens](https://github.com/liustack/modlens)
+（MIT 协议）：供应商 failover 链、Promise 级描述缓存、结构化证据输出、可操作的失败提示。
+相关实现为本项目独立编写，未直接复制其源码，特此致谢。
+
 ## 版本历史
 
 - `v0.4.0`：引入供应商 failover 链（主端点失败自动切换备用端点）；Promise 级描述缓存
   （并发步骤共享同一次识别，失败条目自动驱逐）；结构化证据输出选项（`output: 'evidence'`）；
-  失败占位文本附可操作引导。
+  失败占位文本附可操作引导。设计思路借鉴 [liustack/modlens](https://github.com/liustack/modlens)
+  （MIT），独立实现。
 - `v0.3.0`：引入图像描述缓存；每张图片独立并行请求；对空响应重试并回退
   `reasoning_content`；`maxTokens` 提升至 4096；修复多图消息的图片去重问题。
   完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。

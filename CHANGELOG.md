@@ -11,6 +11,8 @@
   JSON 时自动降级为原文。
 - **可操作失败引导**：占位文本附排查方向（检查视觉端点配置 / 稍后重试）。
 - `dsh-vision` 工具同步支持 `providers` failover 链。
+- 设计思路借鉴 [liustack/modlens](https://github.com/liustack/modlens)（MIT）：
+  failover 链、Promise 级缓存、结构化证据、失败引导；实现为独立代码，未直接复制其源码。
 
 ## v0.3.0 (2026-08-15)
 

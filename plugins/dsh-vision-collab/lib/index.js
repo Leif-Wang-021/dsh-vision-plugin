@@ -13,6 +13,8 @@
  * configured fallbacks), promise-based description cache (concurrent readers
  * join one run; failures evict), optional structured-evidence output, and
  * actionable failure placeholders.
+ * Design inspiration: @liustack/modlens (MIT) — failover chain, promise cache,
+ * structured evidence, actionable failures; implemented independently.
  */
 
 import { readFile } from 'node:fs/promises';

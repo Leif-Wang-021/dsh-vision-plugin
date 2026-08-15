@@ -17,6 +17,9 @@
  * baseUrl and model default to the active Harness OpenAI-compatible provider;
  * they can be overridden per deployment via plugin config or the env vars
  * DSH_VISION_BASE_URL / DSH_VISION_MODEL / DSH_VISION_API_KEY.
+ *
+ * v0.4: provider failover chain (`providers` config). Design inspiration:
+ * @liustack/modlens (MIT) — implemented independently.
  */
 
 import { readFile, stat } from "node:fs/promises";
