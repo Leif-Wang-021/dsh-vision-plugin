@@ -1,0 +1,25 @@
+{
+  "name": "@deepseek-ai/dsh-vision",
+  "description": "Vision capability plugin for DeepSeek Harness — lets the text-only chat model read image contents via a multimodal model, using the Harness owner's own provider credentials (no cc-switch, no Codex).",
+  "version": "0.3.0",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "files": [
+    "lib"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": "^0.1.0-rc.6",
+    "@deepseek-ai/dsh-tools": "^0.1.0-rc.6",
+    "@deepseek-ai/cordis": "^4.0.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Leif-Wang-021/dsh-vision-plugin.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Leif-Wang-021/dsh-vision-plugin/issues"
+  },
+  "homepage": "https://github.com/Leif-Wang-021/dsh-vision-plugin"
+}
