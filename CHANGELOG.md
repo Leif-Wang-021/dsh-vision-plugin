@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.0 (2026-08-16)
+
+- **二合一**：`dsh-vision` 与 `dsh-vision-collab` 合并为单个 `dsh-vision` 插件——
+  `visionBridge` 自动桥接、`image_vision` 备用工具、设置页「视觉协同模型」配置卡片同包提供。
+- 设置节名 `dsh-vision-collab` 保留（兼容已保存配置与 apiproxy 白名单补丁）；配置项统一
+  （桥与工具共用 `Config`，含 `output` / `providers` failover 链）。
+- 安装简化：`cordis.patch.yml` 只需注册一个插件。
+
 ## v0.5.0 (2026-08-16)
 
 - **设置页配置卡片**：`dsh-vision-collab` 在「设置 → 插件 → 插件配置」注册「视觉协同模型」

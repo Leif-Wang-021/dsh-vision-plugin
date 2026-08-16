@@ -4,7 +4,7 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 由多模态模型（mimo-v2.5）执行图像内容识别，并将识别结果以文本形式注入 deepseek 的上下文，
 使 deepseek 能够基于图像内容组织回答。图像二进制数据不会发送至 deepseek。
 
-- **版本**: v0.5.0
+- **版本**: v0.6.0
 - **许可证**: MIT
 
 ## 目录
@@ -40,8 +40,7 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 
 | 组件 | 职责 |
 |---|---|
-| `plugins/dsh-vision-collab` | 注册 `visionBridge` 服务：读取图片、调用多模态模型生成描述、以文本块替换图片块 |
-| `plugins/dsh-vision` | 提供 `image_vision` 备用工具（按图片路径获取描述） |
+| `plugins/dsh-vision` | 单插件合一体：注册 `visionBridge` 服务（自动桥接：读取图片、调用多模态模型生成描述、以文本块替换图片块）、`image_vision` 备用工具、设置页「视觉协同模型」配置卡片 |
 | 适配器补丁（见 `docs/PATCH.md`） | 修改 `dsh-llm-pi-ai`：含图且存在视觉桥时先经视觉桥处理，图片字节不进入 deepseek 的请求 |
 | `settings.yaml` 声明 | 为 `deepseek-v4-flash` 与 `mimo-v2.5` 声明 `input: [text, image]`，以通过发图门禁 |
 
@@ -61,16 +60,13 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 
 ## 安装步骤
 
-1. 将 `plugins/dsh-vision` 与 `plugins/dsh-vision-collab` 复制至
-   `~/.dsh/profiles/web/node_modules/@deepseek-ai/`。
-2. 编辑 `~/.dsh/profiles/web/cordis.patch.yml`，注册两个插件：
+1. 将 `plugins/dsh-vision` 复制至 `~/.dsh/profiles/web/node_modules/@deepseek-ai/`。
+2. 编辑 `~/.dsh/profiles/web/cordis.patch.yml`，注册插件：
 
    ```yaml
    - insert:
        - id: dsh-vision
          name: '@deepseek-ai/dsh-vision'
-       - id: dsh-vision-collab
-         name: '@deepseek-ai/dsh-vision-collab'
    ```
 
 3. 编辑 `~/.dsh/settings.yaml`，在 `llm-pi-ai.providers.opencode-go.models` 中
@@ -82,7 +78,7 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 
 ## 配置说明
 
-`dsh-vision-collab` 的配置（在 `cordis.patch.yml` 的 insert 中传入 `config`）：
+`dsh-vision` 的配置（在 `cordis.patch.yml` 的 insert 中传入 `config`；v0.6.0 起桥与工具共用）：
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
@@ -96,16 +92,15 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 | `output` | `prose` | 描述输出格式：`prose`（自然语言描述）或 `evidence`（结构化证据：摘要、OCR 全文、版面、语义、不确定项） |
 | `providers` | `[]` | 备用视觉端点链，按序 failover。每项为 `{ baseUrl, model, apiKeyEnv?, credentialsPath?, timeoutMs?, maxTokens? }`，未指定的字段继承主端点 |
 
-`dsh-vision` 工具支持相同的 `baseUrl` / `model` / `apiKeyEnv` / `maxTokens` / `providers` 等配置项，
 并可通过 `DSH_VISION_BASE_URL` / `DSH_VISION_MODEL` / `DSH_VISION_API_KEY`
 环境变量覆盖。
 
-### 设置页配置卡片（v0.5.0）
+### 设置页配置卡片（v0.5.0 起）
 
-`dsh-vision-collab` 在「设置 → 插件 → 插件配置」注册了「**视觉协同模型**」卡片：从
+`dsh-vision` 在「设置 → 插件 → 插件配置」注册了「**视觉协同模型**」卡片：从
 **用户已配置的供应商**（如 opencode-go）中选择用于读取图片的多模态模型，保存后写入
-`dsh-vision-collab` 设置节（`{ provider, model }`），视觉桥按请求实时生效，无需重启。
-未选择时回退到插件默认配置（opencode-go / mimo-v2.5）。
+`dsh-vision-collab` 设置节（`{ provider, model }`，节名保留以兼容既有配置与补丁），
+视觉桥按请求实时生效，无需重启。未选择时回退到插件默认配置（opencode-go / mimo-v2.5）。
 
 ## 使用约束
 
@@ -137,6 +132,9 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 
 ## 版本历史
 
+- `v0.6.0`：**二合一**——`dsh-vision` 与 `dsh-vision-collab` 合并为单个 `dsh-vision`
+  插件（桥 + 工具 + 配置卡片同包）；设置节名 `dsh-vision-collab` 保留以兼容已保存配置
+  与 apiproxy 白名单补丁。
 - `v0.5.0`：新增「设置 → 插件 → 插件配置」卡片——从已配置的供应商中选择视觉协同模型
   （写入 `dsh-vision-collab` 设置节，按请求实时生效）。
 - `v0.4.1`：注入的图片描述增加来源标注前缀，避免对话模型误认为用户手打文字。
