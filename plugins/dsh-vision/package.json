@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-vision",
   "description": "Vision capability for DeepSeek Harness: visionBridge auto-reads images via a multimodal model (deepseek stays the sole conversation model) + image_vision fallback tool + plugin-config card.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",

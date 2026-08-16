@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.6.1 (2026-08-17)
+
+- 修复合并后客户端 bundle 的注册 id(`__ModuleLoader__.load` 的 id 改为插件包名
+  `@deepseek-ai/dsh-vision`),修复「loaded without registering」加载失败。
+
 ## v0.6.0 (2026-08-16)
 
 - **二合一**：`dsh-vision` 与 `dsh-vision-collab` 合并为单个 `dsh-vision` 插件——

@@ -10,7 +10,7 @@
 // the selected provider's configured models. The selection is saved to the
 // `dsh-vision-collab` settings section ({provider, model}) via settings.mutate.
 window.__ModuleLoader__.load({
-  id: '@deepseek-ai/dsh-vision-collab',
+  id: '@deepseek-ai/dsh-vision',
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;
