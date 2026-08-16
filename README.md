@@ -76,8 +76,8 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 3. 编辑 `~/.dsh/settings.yaml`，在 `llm-pi-ai.providers.opencode-go.models` 中
    为 `deepseek-v4-flash`（及 `mimo-v2.5`）声明 `input: [text, image]`，以通过
    host 侧发图门禁（`MODEL_DOES_NOT_SUPPORT_IMAGES`）。
-4. 按 `docs/PATCH.md` 对 `dsh-llm-pi-ai` 应用适配器补丁（需管理员权限；该文件与
-   profile 副本为硬链接，仅需修改一处）。
+4. 按 `docs/PATCH.md` 对 DSH 安装目录应用**三处补丁**（`dsh-llm-pi-ai` 视觉桥两处 +
+   `dsh-host-apiproxy` 配置白名单一处；需管理员权限；文件与 profile 副本为硬链接，仅需修改一处）。
 5. 重启 Harness，直接发送图片验证。
 
 ## 配置说明

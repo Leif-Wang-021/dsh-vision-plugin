@@ -18,7 +18,7 @@
     "client": {
       "platform": "web",
       "inject": [
-        "api",
+        "remote",
         "slots"
       ],
       "immediately": true
@@ -26,6 +26,7 @@
   },
   "exports": {
     ".": "./lib/index.js",
-    "./client": "./client.js"
+    "./client": "./client.js",
+    "./package.json": "./package.json"
   }
 }
