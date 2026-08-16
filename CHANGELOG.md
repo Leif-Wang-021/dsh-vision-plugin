@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.0 (2026-08-16)
+
+- **设置页配置卡片**：`dsh-vision-collab` 在「设置 → 插件 → 插件配置」注册「视觉协同模型」
+  卡片——从用户已配置的供应商（`llm.providers` / `llm.models`）中选择视觉模型，保存至
+  `dsh-vision-collab` 设置节（`{ provider, model }`），视觉桥按请求实时生效。
+- **客户端模块**：新增 `client.js`（`dsh.client` 清单 + `exports["./client"]`），随
+  Harness 客户端模块系统加载；凭据与端点按所选供应商的 `llm-pi-ai` 设置节解析
+  （apiKeyEnv / baseURL），未选择时回退插件默认配置。
+
 ## v0.4.1 (2026-08-15)
 
 - 注入的描述文本增加来源标注前缀「[图片内容(已由视觉模型读取并转为文字)]」：

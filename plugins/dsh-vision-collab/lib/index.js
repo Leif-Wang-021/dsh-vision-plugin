@@ -24,6 +24,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import z from '@deepseek-ai/schemastery';
 import { contentHasImage } from '@deepseek-ai/dsh-llm';
+import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings';
 
 const name = 'dsh-vision-collab';
 const inject = [];
@@ -63,13 +64,39 @@ function defaults(c){
   }, c || {});
 }
 
+/** Settings section backing the plugin-config card: the vision provider and
+ * model chosen from the user's configured providers. */
+const SectionSchema = z.object({
+  provider: z.string(),
+  model: z.string()
+});
+
+/** Resolve the effective vision endpoint from the card's selection. */
+function resolveVisionSelection(sec, cfg, piProviders){
+  const providerId = sec && sec.provider;
+  const profile = providerId && piProviders ? piProviders[providerId] : void 0;
+  return {
+    model: (sec && sec.model) || cfg.model,
+    apiKeyEnv: (profile && profile.apiKeyEnv) || cfg.apiKeyEnv,
+    baseUrl: (profile && profile.baseURL) || cfg.baseUrl
+  };
+}
+
+/** Read the llm-pi-ai settings section (guarded: no settings service in bare contexts). */
+function readPiProviders(ctx){
+  try {
+    const descriptors = ctx.settings.describe();
+    const pi = descriptors.find((d) => d.ns === 'llm-pi-ai');
+    return pi && pi.value && pi.value.providers ? pi.value.providers : void 0;
+  } catch (e){ return void 0; }
+}
+
 // attachmentId -> { promise }. Images are content-addressed, so the same id
 // always means the same bytes. Storing the PROMISE (not the string) means
 // concurrent steps of one session share a single engine run; failed runs
 // evict themselves so a transient failure gets a fresh chance next turn.
 const descriptionCache = new Map();
-const CACHE_MAX = 128;
-function cacheGet(id){
+const CACHE_MAX = 128;function cacheGet(id){
   const entry = descriptionCache.get(id);
   return entry ? entry.promise.catch(() => undefined) : undefined;
 }
@@ -213,13 +240,21 @@ function replaceImagesWithText(message, describeBlock){
 
 function apply(ctx, config){
   const cfg = defaults(config);
-  const chain = [
-    { baseUrl: cfg.baseUrl, model: cfg.model, apiKeyEnv: cfg.apiKeyEnv, credentialsPath: cfg.credentialsPath, timeoutMs: cfg.timeoutMs, maxTokens: cfg.maxTokens, language: cfg.language, output: cfg.output }
-  ];
-  for (const extra of cfg.providers){
-    chain.push(Object.assign({}, chain[0], extra, { language: cfg.language, output: cfg.output }));
-  }
+  let sectionSource = () => ({ model: cfg.model });
+  try {
+    installSettingsSection(ctx, settingsNamespace('dsh-vision-collab'), SectionSchema, { model: cfg.model }, {
+      setSource: (getter) => { sectionSource = getter; },
+      onChange: () => {}
+    });
+  } catch (e){ /* no settings service: keep the composition defaults */ }
   ctx.provide('visionBridge', async function(req){
+    const eff = resolveVisionSelection(sectionSource(), cfg, readPiProviders(ctx));
+    const chain = [
+      { baseUrl: eff.baseUrl, model: eff.model, apiKeyEnv: eff.apiKeyEnv, credentialsPath: cfg.credentialsPath, timeoutMs: cfg.timeoutMs, maxTokens: cfg.maxTokens, language: cfg.language, output: cfg.output }
+    ];
+    for (const extra of cfg.providers){
+      chain.push(Object.assign({}, chain[0], extra, { language: cfg.language, output: cfg.output }));
+    }
     const messages = req && req.messages ? req.messages : [];
     const attachments = req && req.attachments;
     // unique image refs needing description, deduped by attachmentId
@@ -266,4 +301,4 @@ function apply(ctx, config){
   });
 }
 
-export { apply, name, inject, Config };
+export { apply, name, inject, Config, resolveVisionSelection };

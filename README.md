@@ -4,7 +4,7 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 由多模态模型（mimo-v2.5）执行图像内容识别，并将识别结果以文本形式注入 deepseek 的上下文，
 使 deepseek 能够基于图像内容组织回答。图像二进制数据不会发送至 deepseek。
 
-- **版本**: v0.4.1
+- **版本**: v0.5.0
 - **许可证**: MIT
 
 ## 目录
@@ -100,6 +100,13 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 并可通过 `DSH_VISION_BASE_URL` / `DSH_VISION_MODEL` / `DSH_VISION_API_KEY`
 环境变量覆盖。
 
+### 设置页配置卡片（v0.5.0）
+
+`dsh-vision-collab` 在「设置 → 插件 → 插件配置」注册了「**视觉协同模型**」卡片：从
+**用户已配置的供应商**（如 opencode-go）中选择用于读取图片的多模态模型，保存后写入
+`dsh-vision-collab` 设置节（`{ provider, model }`），视觉桥按请求实时生效，无需重启。
+未选择时回退到插件默认配置（opencode-go / mimo-v2.5）。
+
 ## 使用约束
 
 - 适配器补丁需管理员权限；**DSH 升级会覆盖补丁，需重新应用**。
@@ -130,6 +137,9 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 
 ## 版本历史
 
+- `v0.5.0`：新增「设置 → 插件 → 插件配置」卡片——从已配置的供应商中选择视觉协同模型
+  （写入 `dsh-vision-collab` 设置节，按请求实时生效）。
+- `v0.4.1`：注入的图片描述增加来源标注前缀，避免对话模型误认为用户手打文字。
 - `v0.4.0`：引入供应商 failover 链（主端点失败自动切换备用端点）；Promise 级描述缓存
   （并发步骤共享同一次识别，失败条目自动驱逐）；结构化证据输出选项（`output: 'evidence'`）；
   失败占位文本附可操作引导。设计思路借鉴 [liustack/modlens](https://github.com/liustack/modlens)
