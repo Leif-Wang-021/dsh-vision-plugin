@@ -6,6 +6,29 @@ DeepSeek Harness 多模型协同图像理解插件。本项目保持 **deepseek 
 
 - **版本**: v0.6.1
 - **许可证**: MIT
+- **状态**: 已停止维护（unmaintained）
+
+> [!IMPORTANT]
+> ## 本项目已停止维护
+>
+> **This project is no longer maintained.**
+>
+> 停止维护的原因：**DeepSeek V4.1 Flash 已原生支持图像输入**（官方 API 文档中
+> `deepseek-flash` / DeepSeek-V4.1-Flash 的 Vision 能力为「支持」，旧模型名
+> `deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp` 已退役并指向 V4.1 Flash）。
+>
+> 本插件的存在前提是「默认对话模型看不了图，需要外挂一个多模态模型代读」。既然默认
+> 模型现在自己能读图，这层桥接、以及它带来的适配器补丁、发图门禁声明、设置卡片就都不再
+> 必要——**直接用 DeepSeek V4.1 Flash 发图即可，无需本插件**。
+>
+> 最后一个版本为 **v0.6.1**（2026-08-17）。此后不再新增功能、不再适配 DSH 更新、不再
+> 处理 issue 与 PR。
+>
+> 代码以 **MIT** 原样保留，仍然可用、可读、可改。如需继续维护，欢迎自由 fork 或另起项目，
+> 无需告知作者。
+>
+> 若仍在使用本插件，建议卸载：移除 `cordis.patch.yml` 中的注册项，并按
+> `docs/PATCH.md` 撤销对 DSH 安装目录的三处补丁（DSH 升级本身也会覆盖补丁）。
 
 ## 目录
 
